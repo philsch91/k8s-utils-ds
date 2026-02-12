@@ -1,0 +1,129 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "k8s-utils-ds.fullname" . }}
+  labels:
+    {{- include "k8s-utils-ds.labels" . | nindent 4 }}
+  {{/* namespace: {{ include "k8s-utils-ds.fullname" . }} */}}
+spec:
+  selector:
+    matchLabels:
+      {{- include "k8s-utils-ds.selectorLabels" . | nindent 6 }}
+  updateStrategy:
+    type: {{ .Values.updateStrategy }}
+    {{- if and (eq .Values.updateStrategy "RollingUpdate") .Values.rollingUpdate.maxUnavailable }}
+    rollingUpdate:
+      maxUnavailable: {{ .Values.rollingUpdate.maxUnavailable }}
+    {{- end }}
+  template:
+    metadata:
+      {{- if .Values.podAnnotations }}
+      annotations:
+      #{{- with .Values.podAnnotations }}
+      #  {{- toYaml . | nindent 8 }}
+      #{{- end }}
+      {{- range $key, $value := .Values.podAnnotations }}
+      {{ $key }}: {{ $value | quote }}
+      {{- end }}
+      {{/* This forces a restart if the configmap has changed */}}
+      {{- if .Values.reserverConfig }}
+      configChecksum: {{ include (print .Template.BasePath "/configmap.yaml") . | sha256sum | trunc 63 }}
+      {{- end }}
+      {{- end }}
+      labels:
+      {{- include "k8s-utils-ds.selectorLabels" . | nindent 8 }}
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: eks.amazonaws.com/compute-type
+                operator: NotIn
+                values:
+                - fargate
+      containers:
+      - name: {{ .Chart.Name }}
+        args:
+        - /bin/sh
+        - -c
+        - 'touch /tmp/healthy; while true; do sleep 600; done; rm -f /tmp/healthy'
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        {{- /*
+        ports:
+          - name: http
+            containerPort: 80
+            protocol: TCP
+        */}}
+        livenessProbe:
+          exec:
+            command:
+              - cat
+              - /tmp/healthy
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 1
+          successThreshold: 1
+          failureThreshold: 3
+        readinessProbe:
+          exec:
+            command:
+              - cat
+              - /tmp/healthy
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 1
+          successThreshold: 1
+          failureThreshold: 3
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        volumeMounts:
+          - name: var-log-dir
+            mountPath: /hostfs/var/log
+            readOnly: true
+          - name: sys-fs-cgroup-dir
+            mountPath: /hostfs/sys/fs/cgroup
+            readOnly: true
+        {{- /*
+          - name: varlibdockercontainers
+            mountPath: /var/lib/docker/containers
+            readOnly: true
+        */}}
+        securityContext:
+          {{- toYaml .Values.securityContext | nindent 10 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "k8s-utils-ds.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      hostNetwork: true
+      nodeSelector:
+        kubernetes.io/os: linux
+      priorityClassName: system-node-critical
+      {{- /*
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
+      */}}
+      volumes:
+      - name: kubelet-dir
+        hostPath:
+          path: /var/lib/kubelet
+          type: Directory
+      - name: kubelet-plugins-registry-dir
+        hostPath:
+          path: /var/lib/kubelet/plugins_registry/
+          type: Directory
+      - name: var-log-dir
+        hostPath:
+          path: /var/log
+      - name: sys-fs-cgroup-dir
+        hostPath:
+          path: /sys/fs/cgroup

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "k8s-utils-ds.fullname" . }}
+  labels:
+    #{{- include "k8s-utils-ds.labels" . | nindent 4 }}
+    ##name: {{ include "k8s-utils-ds.fullname" . }}
+    #kubernetes.io/metadata.name: {{ include "k8s-utils-ds.fullname" . }}
+    #pod-security.kubernetes.io/enforce: privileged
+    #pod-security.kubernetes.io/enforce-version: latest
+    #pod-security.kubernetes.io/audit: baseline
+    #pod-security.kubernetes.io/audit-version: latest
+    #pod-security.kubernetes.io/warn: restricted
+    #pod-security.kubernetes.io/warn-version: latest
